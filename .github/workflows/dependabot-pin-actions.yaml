@@ -1,0 +1,49 @@
+name: Dependabot Pin GitHub Actions
+
+on: # zizmor: ignore[dangerous-triggers]
+  # Runs trusted code from the default branch after PR security scan completion.
+  # The script exits unless the source PR is same-repository and authored by Dependabot,
+  # and it checks out the PR branch only to rewrite YAML, never to execute PR code.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows:
+      - Security scan (PR)
+    types:
+      - completed
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: dependabot-pin-actions-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  pin-actions:
+    if: ${{ github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.actor.login == 'dependabot[bot]' && github.event.workflow_run.pull_requests[0].number != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout trusted automation
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Generate AITER CI App token
+        id: app_token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          app-id: ${{ secrets.AITER_CI_APP_ID }}
+          private-key: ${{ secrets.AITER_CI_APP_PRIVATE_KEY }}
+          owner: ROCm
+          repositories: aiter
+          permission-contents: write
+          permission-pull-requests: read
+
+      - name: Pin action refs on Dependabot branch
+        env:
+          GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          WORKFLOW_RUN_PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+        run: python .github/scripts/pin_dependabot_actions.py
